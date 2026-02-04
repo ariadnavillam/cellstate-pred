@@ -181,6 +181,34 @@ class OperaImage:
         props = measure.regionprops(self.segmented_cells, intensity_image=self.image)
         self.cell_images = [props[i].image_intensity for i in range(len(props))]
 
+    def segment_cells_cellpose(self, diameter=None, model_type='cyto', gpu=False, channels=[0,0]):
+        """Segment cells using CellPose.
+
+        Parameters
+        ----------
+        diameter : int, optional
+            Estimated diameter of cells. If None, CellPose estimates it.
+        model_type : str, optional
+            Model type ('cyto', 'nuclei', 'cyto2', etc.). Default is 'cyto'.
+        gpu : bool, optional
+            Whether to use GPU. Default is False.
+        channels : list, optional
+            Channels to use for segmentation. [0, 0] means grayscale.
+        """
+        try:
+            from cellpose import models
+        except ImportError:
+            raise ImportError("CellPose is not installed. Please install it with 'pip install cellpose'.")
+
+        model = models.Cellpose(gpu=gpu, model_type=model_type)
+        masks, flows, styles, diams = model.eval(self.image, diameter=diameter, channels=channels)
+
+        self.segmented_cells = masks
+        self.cells = masks > 0
+        
+        props = measure.regionprops(self.segmented_cells, intensity_image=self.image)
+        self.cell_images = [props[i].image_intensity for i in range(len(props))]
+
     def plot_segmentation(self):
         """Plot the segmentation results.
 
@@ -230,6 +258,37 @@ class OperaImage:
             ax[i].imshow(normalize_cell(cell), cmap="gray")
             ax[i].axis("off")
         plt.show()
+
+def get_well_position(row: int, column: int) -> str:
+    """Convert row and column numbers to a well position string (e.g., A01).
+
+    Parameters
+    ----------
+    row : int
+        Row number (1-16).
+    column : int
+        Column number (1-24).
+
+    Returns
+    -------
+    well_position : str
+        Well position string (e.g., "A01").
+        Returns an error message if input is invalid.
+    """
+    # Validate input
+    if not (1 <= row <= 16) or not (1 <= column <= 24):
+        return "Invalid input. Row must be 1-16 and column must be 1-24."
+
+    # Convert row number to letter (1 = A, 2 = B, etc.)
+    row_letter = chr(64 + row)  # ASCII 'A' is 65
+
+    # Format column number with leading zero if necessary
+    column_str = f"{column:02d}"
+
+    # Combine row letter and column number
+    well_position = f"{row_letter}{column_str}"
+
+    return well_position
 
 if __name__ == "__main__":
     pass
