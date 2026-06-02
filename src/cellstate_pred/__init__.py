@@ -1,6 +1,6 @@
+"""Top-level re-exports for the refactored `cellstate_pred` package."""
+
+from .api.pipeline import CellImage
+
+__all__ = ["CellImage"]
 __version__ = "0.1.0"
-
-from .image_utils import OperaImage
-from .image_utils import otsu_threshold, normalize_cell
-
-__all__ = ["OperaImage", "otsu_threshold", "normalize_cell"]
