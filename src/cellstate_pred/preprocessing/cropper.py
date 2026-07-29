@@ -45,3 +45,51 @@ def crop_cells(
         )
 
     return np.stack(crops, axis=0)
+
+
+def extract_cell_crops(
+    masks: np.ndarray,
+    image_stack: np.ndarray,
+    channel_indices: list[int] | None = None,
+) -> list[list[np.ndarray]]:
+    """Extract per-cell crops from specified channels at original resolution.
+
+    Uses ``skimage.measure.regionprops`` with ``intensity_image`` so each
+    cell's crop keeps the original resolution of its bounding box — no
+    resizing or quantisation is applied.  This mirrors the per-channel
+    ``regionprops`` pattern from the working script.
+
+    Parameters
+    ----------
+    masks:
+        (H, W) int label image.
+    image_stack:
+        (C, H, W) float32 array of processed per-channel images.
+    channel_indices:
+        0-based indices of channels to extract from.  If ``None``, all
+        channels are used.
+
+    Returns
+    -------
+    list[list[np.ndarray]]
+        Outer list length = *N* (cell count).  Each inner list has length
+        ``len(channel_indices)`` and contains 2-D arrays ``(H_crop, W_crop)``
+        at the original bounding-box resolution.
+    """
+    if channel_indices is None:
+        channel_indices = list(range(image_stack.shape[0]))
+
+    # regionprops per channel (same pattern as the working script)
+    props_per_channel = [
+        measure.regionprops(masks, intensity_image=image_stack[ch])
+        for ch in channel_indices
+    ]
+
+    n_cells = len(props_per_channel[0]) if props_per_channel else 0
+    cell_crops: list[list[np.ndarray]] = []
+    for cell_idx in range(n_cells):
+        cell_crops.append(
+            [ch_props[cell_idx].image_intensity for ch_props in props_per_channel]
+        )
+
+    return cell_crops
