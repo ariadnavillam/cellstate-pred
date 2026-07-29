@@ -22,7 +22,7 @@ class OpenPhenomEncoder:
 
                 self._model = MAEModel.from_pretrained("recursionpharma/OpenPhenom")
                 self._model.eval()
-            except Exception as e:
+            except Exception:
                 # leave _model None; embed_batch will raise with informative message
                 self._model = None
         return self._model

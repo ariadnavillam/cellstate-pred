@@ -26,22 +26,33 @@ class CellposeSegmenter:
                     gpu=gpu_flag,
                     model_type=self.params.get("cellpose_model_type", "cyto"),
                 )
-            except Exception as e:
+            except Exception:
                 # If Cellpose is not available, keep model None and fall back to simple CC.
                 self._model = None
         return self._model
 
-    def segment(self, image_stack: np.ndarray, schema) -> SegmentationResult:
+    def segment(self, image_stack: np.ndarray, schema=None) -> SegmentationResult:
         """Segment the image_stack (C, H, W). Returns SegmentationResult.
 
-        If Cellpose is available it will be used; otherwise a simple threshold+CC
-        fallback is performed on the first channel.
+        Uses only the channels specified by ``cellpose_channels`` in params
+        (1-based indices, e.g. ``[1, 2]`` for the first two channels).
+        Falls back to ``[0]`` if the parameter is missing or every index is
+        out of range.
         """
+        # --- resolve which channels cellpose should use ----------
+        cellpose_channels = self.params.get("cellpose_channels", [1, 2])
+        selected_indices = [i - 1 for i in cellpose_channels]
+        n_available = image_stack.shape[0]
+        selected_indices = [i for i in selected_indices if 0 <= i < n_available]
+        if not selected_indices:
+            selected_indices = [0]
+
+        cellpose_input = image_stack[selected_indices]
+
         model = self._get_model()
-        bf = image_stack[0]
 
         eval_out = model.eval(
-            image_stack,
+            cellpose_input,
             diameter=self.params.get("cellpose_diameter", 45),
             flow_threshold=self.params.get("cellpose_flow_threshold", 0.4),
             cellprob_threshold=self.params.get("cellpose_cellprob_threshold", -2.0),
