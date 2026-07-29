@@ -85,6 +85,20 @@ class CellImage:
         if self.stack is None:
             self.load()
         seg_cfg = dict(self.config.get("segmentation", {}))
+        # Fall back to top-level config keys when no "segmentation" block
+        # exists (supports the flat YAML layout from the working script).
+        if not seg_cfg:
+            for key in (
+                "cellpose_model_type",
+                "cellpose_diameter",
+                "cellpose_gpu",
+                "cellpose_channels",
+                "cellpose_flow_threshold",
+                "cellpose_cellprob_threshold",
+                "min_mask_area",
+            ):
+                if key in self.config:
+                    seg_cfg[key] = self.config[key]
         backend = segmentation_model or seg_cfg.get("backend", "cellpose")
         if segmentation_model is not None:
             seg_cfg["backend"] = segmentation_model
@@ -110,6 +124,49 @@ class CellImage:
         )
         self.embeddings = extract_embeddings(self.crops, self.encoder)
         return self.embeddings
+
+    def get_cell_crops(
+        self,
+        channel_indices: list[int] | None = None,
+    ) -> list[list[np.ndarray]]:
+        """Return per-cell crops at original resolution for visualisation.
+
+        Parameters
+        ----------
+        channel_indices:
+            0-based channel indices to extract.  If ``None``, the
+            ``cellpose_channels`` from the segmentation config are used
+            (converted from 1-based), falling back to all channels.
+
+        Returns
+        -------
+        list[list[np.ndarray]]
+            Outer list = cells, inner list = channels.  Each inner
+            element is a 2-D crop at the original bounding-box resolution.
+        """
+        if self.stack is None:
+            raise RuntimeError("No stack loaded. Call .load() or .segment() first.")
+        if self.segmentation_result is None:
+            raise RuntimeError("No segmentation. Call .segment() first.")
+
+        if channel_indices is None:
+            seg_cfg = self.config.get("segmentation", {})
+            if not seg_cfg:
+                seg_cfg = self.config
+            cellpose_channels = seg_cfg.get("cellpose_channels", [1, 2])
+            channel_indices = [i - 1 for i in cellpose_channels]
+            n = self.stack.shape[0]
+            channel_indices = [i for i in channel_indices if 0 <= i < n]
+            if not channel_indices:
+                channel_indices = list(range(n))
+
+        from ..preprocessing.cropper import extract_cell_crops
+
+        return extract_cell_crops(
+            self.segmentation_result.masks,
+            self.stack,
+            channel_indices=channel_indices,
+        )
 
     def to_anndata(self) -> ad.AnnData:
         """Return the extracted features and metadata as AnnData."""
@@ -170,7 +227,9 @@ class CellImage:
         self, segmentation_model: str | None = None, encoder_name: str | None = None
     ) -> ad.AnnData:
         """Convenience method: load -> segment -> extract -> AnnData."""
-        self.load()
-        self.segment(segmentation_model=segmentation_model)
+        if self.stack is None:
+            self.load()
+        if self.segmentation_result is None:
+            self.segment(segmentation_model=segmentation_model)
         self.extract_features(encoder_name=encoder_name)
         return self.to_anndata()
