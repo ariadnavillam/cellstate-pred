@@ -1,152 +1,193 @@
 # Usage Guide
 
-## Basic Usage
+## Configuration
 
-### Loading and Processing Images
+The pipeline is driven by a YAML configuration file. Here is a minimal example:
 
-```python
-from cellstate_pred.image_utils import OperaImage
-from cellstate_pred.feature_extraction import extract_features
+```yaml
+# config.yaml
+images_dir: "path/to/your/images"
 
-# Load an image
-img = OperaImage()
-img.load_image("path/to/your/image.tiff")
+channels:
+  schema:
+    brightfield: ch03
+    nuclei: ch02
+    fluorescence: [ch01]
+  encoder_order: [nuclei, brightfield, fluorescence]
+  missing_policy: zero_fill
 
-# Or create with image data directly
-from skimage.data import human_mitosis
-img = OperaImage(image=human_mitosis())
+segmentation:
+  backend: cellpose
+  cellpose_model_type: cyto
+  cellpose_diameter: 45
+  cellpose_channels: [1, 2]       # 1-based channel indices for segmentation
+  cellpose_flow_threshold: 0.4
+  cellpose_cellprob_threshold: -2.0
+  min_mask_area: 100
 
-# Segment cells automatically
-img.segment_cells()
-
-# Visualize results
-img.plot_segmentation()
-img.plot_cells(n=10)  # Show first 10 cells
+encoder:
+  type: openphenom
+  model_dir: "./model"
+  model_filename: "model.pt"
+  output_dim: 256
+  expected_channels: 2
 ```
 
-### Feature Extraction
+## Basic Workflow
+
+### Loading and Processing a Single Image
 
 ```python
-# Extract features using a pretrained model
-features_df = extract_features(
-    img, 
-    model_name="facebook/dinov2-vits16", 
-    batch_size=32
+from cellstate_pred import CellImage, plot_cells, plot_cell_segmentation
+
+# Initialize from a YAML config
+cell_image = CellImage.from_config(
+    "config.yaml",
+    image_id="[]",            # image identifier (e.g., row-column-frame code)
+    images_dir="path/to/images",
 )
 
-print(features_df.shape)  # (n_cells, n_features)
-print(features_df.head())
+# Run the full pipeline: load -> segment -> extract features -> AnnData
+adata = cell_image.run()
+
+# Or run step by step
+cell_image.load()             # Load the multi-channel image stack
+cell_image.segment()          # Segment cells with Cellpose
+cell_image.extract_features() # Extract embeddings with the encoder
+adata = cell_image.to_anndata()  # Convert to AnnData
 ```
 
-### Advanced Usage
+### The AnnData Output
 
-#### Custom Transforms
+The result is an AnnData object ready for scanpy analysis:
 
 ```python
-from torchvision import transforms
+# Access the embedding matrix
+print(adata.X.shape)           # (n_cells, embedding_dim)
 
-# Define custom image transforms
-transform = transforms.Compose([
-    transforms.Resize((224, 224)),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], 
-                        std=[0.229, 0.224, 0.225])
-])
+# Pre-scaled embeddings for visualization
+print(adata.obsm["X_embed_scaled"].shape)
 
-# Use with feature extraction
-features_df = extract_features(
-    img,
-    model_name="microsoft/resnet-50",
-    transform=transform,
-    batch_size=16
+# Cell metadata (bounding boxes, centroids)
+print(adata.obs.head())
+
+# Pipeline metadata
+print(adata.uns["image_id"])
+print(adata.uns["encoder"])
+print(adata.uns["segmentation"])
+```
+
+### Using Different Encoders
+
+```python
+# OpenPhenom (default, requires model weights)
+cell_image = CellImage.from_config("config.yaml", image_id="[]")
+adata = cell_image.run(encoder_name="openphenom")
+
+# Hugging Face image-feature-extraction pipeline
+cell_image_hf = CellImage.from_config("config_hf.yaml", image_id="[]")
+adata = cell_image_hf.run(encoder_name="hf")
+
+# Cellpose internal features
+adata = cell_image.run(encoder_name="cellpose")
+```
+
+## Visualization
+
+### Segmentation Overlay
+
+```python
+plot_cell_segmentation(
+    cell_image,
+    channel_index=0,    # 0-based index of channel to use as background
+    alpha=0.6,          # Label opacity
+    figsize=(8, 8),
 )
 ```
 
-#### Processing Multiple Images
+### Cell Gallery
 
 ```python
-import os
+# Plot individual cell crops with multi-channel overlay
+plot_cells(
+    cell_image,
+    channel_indices=[0, 1],           # Which channels to display
+    channel_cmaps=("Blues", "Reds"),  # Colormap per channel
+    channel_alphas=(1.0, 0.4),        # Opacity per channel
+    n_cols=5,
+    max_cells=25,
+    figsize=(15, 15),
+)
+```
+
+### Custom Crop Extraction
+
+```python
+# Get per-cell crops at original resolution
+crops = cell_image.get_cell_crops(channel_indices=[0, 1])
+
+# Each crop is a list of 2D arrays (one per channel)
+print(len(crops))          # Number of cells
+print(len(crops[0]))       # Number of channels per cell
+print(crops[0][0].shape)   # (H, W) of first cell, first channel
+```
+
+## Persistence
+
+### Saving and Loading Segmentation Results
+
+```python
+# Segment and save
+cell_image.segment()
+cell_image.segmentation_result.save("my_segmentation.npz")
+
+# Load later
+from cellstate_pred.segmentation.base import SegmentationResult
+result = SegmentationResult.load("my_segmentation.npz")
+print(result.masks.shape)      # (H, W)
+print(result.bboxes.shape)     # (N, 4)
+```
+
+## Processing Multiple Images
+
+```python
 from pathlib import Path
+from cellstate_pred import CellImage
 
-# Process all images in a directory
-image_dir = Path("data/images/")
+config_path = "config.yaml"
+images_dir = Path("path/to/images")
 results = []
 
-for image_path in image_dir.glob("*.tiff"):
-    img = OperaImage()
-    img.load_image(image_path)
-    
-    features_df = extract_features(img, model_name="vinid/plip")
-    features_df['image_name'] = image_path.stem
-    
-    results.append(features_df)
+for image_id in ["010101", "010201", "010301"]:
+    cell_image = CellImage.from_config(
+        config_path,
+        image_id=image_id,
+        images_dir=images_dir,
+    )
+    adata = cell_image.run()
+    adata.obs["image_id"] = image_id
+    results.append(adata)
 
-# Combine all results
-import pandas as pd
-all_features = pd.concat(results, ignore_index=True)
+# Combine results
+import anndata as ad
+combined = ad.concat(results, join="inner")
 ```
 
-#### Cell Segmentation Parameters
+## Channel Schema
 
-```python
-# Custom segmentation parameters
-img.segment_cells(min_distance=10)  # Adjust minimum distance between cell centers
+The channel schema maps semantic roles to raw channel names in your TIFF files:
 
-# Check segmentation results
-print(f"Found {len(img.cell_images)} cells")
-print(f"Binary mask shape: {img.cells.shape}")
-print(f"Labeled regions: {img.segmented_cells.max()} unique cells")
+```yaml
+channels:
+  schema:
+    brightfield: ch03
+    nuclei: ch02
+    fluorescence: [ch01, ch04]  # Multiple raw channels per role
+  encoder_order: [nuclei, brightfield, fluorescence]
+  missing_policy: zero_fill      # What to do when a channel is missing
 ```
 
-## Working with Different Models
-
-### Vision Transformers
-
-```python
-# DINOv2 models
-features_df = extract_features(img, model_name="facebook/dinov2-vits16")
-features_df = extract_features(img, model_name="facebook/dinov2-vitb14")
-
-# CLIP-based models  
-features_df = extract_features(img, model_name="vinid/plip")
-```
-
-### ResNet Models
-
-```python
-# ResNet architectures
-features_df = extract_features(img, model_name="microsoft/resnet-50")
-features_df = extract_features(img, model_name="microsoft/resnet-101")
-```
-
-## Output and Saving
-
-The `extract_features` function automatically saves results to disk and returns a pandas DataFrame:
-
-```python
-features_df = extract_features(
-    img,
-    model_name="facebook/dinov2-vits16",
-    output_dir="./results",
-    batch_size=32
-)
-
-# Features are saved as .npz files in the output directory
-# DataFrame has cell IDs as index and features as columns
-print(features_df.index.name)  # Cell IDs
-print(features_df.columns)     # Feature dimensions
-```
-
-## Error Handling
-
-The package gracefully handles edge cases:
-
-```python
-# Empty or problematic images
-empty_img = OperaImage(image=np.zeros((100, 100)))
-features_df = extract_features(empty_img)
-print(features_df.empty)  # True - no cells found
-
-# Images with no segmentable cells return empty DataFrames
-# No crashes or errors, just empty results
-```
+The `encoder_order` determines the stacking order of channels passed to the encoder.
+If a channel listed in `encoder_order` is missing from the image directory, the
+`missing_policy` controls behavior: `"zero_fill"` inserts a blank array, `"skip"`
+omits that channel.
