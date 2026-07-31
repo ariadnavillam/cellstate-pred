@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
-from ..config import load_config
+from ..utils import load_config
 from ..embedding.extractor import extract_embeddings
 from ..io.channels import ChannelSchema
 from ..io.readers import load_image_stack

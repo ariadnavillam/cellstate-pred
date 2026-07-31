@@ -14,28 +14,32 @@ class HFPipelineEncoder:
         self.expected_input_size = (224, 224)
         self.expected_channels = int(self.params.get("expected_channels", 3))
         self._pipe = None
+        self._load_error: Exception | None = None
 
     def _get_pipeline(self):
-        if self._pipe is None:
+        if self._pipe is None and self._load_error is None:
             try:
                 from transformers import pipeline
 
                 self._pipe = pipeline("image-feature-extraction")
-            except Exception:
-                self._pipe = None
+            except Exception as exc:
+                self._load_error = exc
         return self._pipe
 
     def embed_batch(self, crops: np.ndarray) -> np.ndarray:
+        """Embed crops using a HuggingFace image-feature-extraction pipeline."""
         pipe = self._get_pipeline()
-        n = crops.shape[0]
         if pipe is None:
-            return np.zeros((n, self.output_dim), dtype="float32")
-        # naive loop to call pipeline per image; real implementation should batch
+            msg = (
+                "HuggingFace image-feature-extraction pipeline could not "
+                "be loaded. Make sure 'transformers' is installed."
+            )
+            raise RuntimeError(msg) from self._load_error
+
         out = []
-        for i in range(n):
+        for i in range(crops.shape[0]):
             img = crops[i]
             res = pipe(img)
-            # pipeline outputs a dict; this is backend-dependent. We'll attempt to flatten.
             if isinstance(res, list) and res:
                 vec = res[0].get("embedding") or res[0].get("features")
                 if vec is None:

@@ -134,6 +134,7 @@ def plot_mask_overlay(
 
     fig, ax = plt.subplots(figsize=figsize)
     rgb_mask = label2rgb(mask, image=background, alpha=alpha, bg_label=bg_label)
+    rgb_mask = np.clip(rgb_mask, 0, 1)
     ax.imshow(rgb_mask)
     ax.set_title(figure_title)
     ax.axis("off")
