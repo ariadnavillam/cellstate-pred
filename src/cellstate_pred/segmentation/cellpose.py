@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
 from skimage import measure, morphology
 
 from .base import SegmentationResult
+
+logger = logging.getLogger(__name__)
 
 
 class CellposeSegmenter:
@@ -15,19 +18,28 @@ class CellposeSegmenter:
         self.params = params or {}
         self._model = None
 
+    @staticmethod
+    def _resolve_gpu(gpu_value: str) -> bool:
+        """Treat anything that isn't an explicit opt-out as GPU-enabled."""
+        off = {"false", "0", "none", "cpu", "off", "no"}
+        return gpu_value.strip().lower() not in off
+
     def _get_model(self):
         if self._model is None:
             try:
                 from cellpose import models
 
-                gpu = str(self.params.get("cellpose_gpu", "auto")).strip().lower()
-                gpu_flag = gpu == "true" or gpu == "1" or gpu == "auto"
+                gpu = str(self.params.get("cellpose_gpu", "auto"))
+                gpu_flag = self._resolve_gpu(gpu)
+
                 self._model = models.CellposeModel(
                     gpu=gpu_flag,
                     model_type=self.params.get("cellpose_model_type", "cyto"),
                 )
+
+                device = getattr(self._model, "device", "unknown")
+                logger.info("Cellpose model loaded on %s (gpu=%s)", device, gpu_flag)
             except Exception:
-                # If Cellpose is not available, keep model None and fall back to simple CC.
                 self._model = None
         return self._model
 
@@ -50,6 +62,10 @@ class CellposeSegmenter:
         cellpose_input = image_stack[selected_indices]
 
         model = self._get_model()
+
+        # Surface GPU status to the user
+        device = getattr(model, "device", "cpu")
+        logger.info(f"[cellpose] running on {device}")
 
         eval_out = model.eval(
             cellpose_input,
