@@ -34,11 +34,9 @@ dependencies = [
     "ipython>=8.37.0",
     "jupyterlab>=4.4.7",
     "leidenalg>=0.10.2",
-    "maes-microscopy-project",
     "matplotlib>=3.10.3",
     "networkx>=3.4.2",
     "numpy>=1.26.4",
-    "openphenom",
     "pandas>=2.3.0",
     "parmap>=1.7.0",
     "pingouin>=0.5.5",
@@ -150,12 +148,3 @@ source = ["cellstate_pred"]
 [tool.coverage.report]
 show_missing = true
 
-[tool.uv.workspace]
-members = [
-    "OpenPhenom",
-    "model",
-]
-
-[tool.uv.sources]
-maes-microscopy-project = { git = "https://github.com/recursionpharma/maes_microscopy.git" }
-openphenom = { workspace = true }
