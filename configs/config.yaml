@@ -1,0 +1,64 @@
+# Target specific plate (optional)
+target_plate: null
+# Optionally restrict to multiple plates:
+# plates:
+#   - "18e8644b-0a69-4dc5-92b0-617df1e1c212"
+
+
+
+# Encoder configuration
+encoder:
+  type: "openphenom"
+  model_dir: "model/"
+  model_filename: "model.pt"
+  output_dim: 256
+  expected_channels: 2
+
+# Feature extraction parameters
+batch_size: 32
+
+# Cell segmentation parameters
+min_distance: 7
+cellpose_model_type: "cyto3"
+cellpose_diameter: 45
+cellpose_gpu: "true"
+cellpose_channels: [1, 2]
+cellpose_flow_threshold: 0.4
+cellpose_cellprob_threshold: -2.0
+cellpose_illumination_correction: true
+cellpose_illumination_sigma: 60.0
+min_mask_area: 0
+segmentation_qc_every_n_fov: 100
+
+# Channel mapping for your data
+brightfield_channel: "ch03"
+nuclei_channel: "ch02"
+# Keep strict brightfield usage (CH3) for segmentation/feature extraction.
+brightfield_fallback_channels: []
+fluorescence_channels:
+  - "ch01"
+
+# Classification threshold
+classification_threshold: 0.5
+
+# Random Forest parameters
+rf_n_estimators: 100
+test_size: 0.2
+random_state: 42
+
+# Visualization parameters
+top_n_features: 20
+
+# Compute resources
+resources:
+  gpu_per_task: 1
+  mem_mb: 16000
+  runtime_minutes: 120
+
+# Segmentation batching mode:
+# - per_plate (default): one GPU batch job per plate, iterating over all images of that plate
+# - fixed_size: chunk sites into batches of segment_images_per_job
+segment_batching_mode: "per_plate"
+
+# Used when segment_batching_mode == fixed_size
+segment_images_per_job: 1000
